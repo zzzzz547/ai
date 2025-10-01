@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>虚拟手机 AI 桌面</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body{margin:0;font-family:"Microsoft YaHei";background:#1e1e1e;user-select:none;}
+.desktop{display:flex;flex-wrap:wrap;padding:20px;gap:20px;}
+.icon{width:80px;text-align:center;color:white;cursor:pointer;transition: transform 0.2s;}
+.icon:hover{transform:scale(1.1);}
+.icon img{width:60px;height:60px;border-radius:10px;}
+.window{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:90%;max-width:400px;height:70%;background:white;display:none;flex-direction:column;border-radius:12px;box-shadow:0 0 20px rgba(0,0,0,0.5);overflow:hidden;z-index:100;}
+.window-header{background:#444;color:white;padding:8px;cursor:grab;display:flex;justify-content:space-between;align-items:center;}
+.window-header button{background:none;border:none;color:white;font-size:16px;cursor:pointer;}
+.window-content{flex:1;padding:10px;overflow-y:auto;background:#f9f9f9;}
+.input-area{display:flex;border-top:1px solid #ccc;}
+.input-area input{flex:1;padding:6px;border:none;outline:none;}
+.input-area button{padding:6px 12px;border:none;background:#444;color:white;cursor:pointer;}
+.message{margin:5px 0;padding:5px;border-radius:5px;}
+.message.user{background:#d1e7ff;text-align:left;}
+.message.ai{background:#f1f1f1;text-align:left;}
+.message button{margin-left:5px;font-size:12px;cursor:pointer;}
+</style>
+</head>
+<body>
+
+<div class="desktop">
+  <div class="icon" onclick="openWindow('chatWindow')">
+    <img src="https://img.icons8.com/fluency/48/chat.png">
+    <div>AI Chat</div>
+  </div>
+</div>
+
+<div class="window" id="chatWindow">
+  <div class="window-header">
+    <span>AI Chat</span>
+    <div>
+      <button onclick="closeWindow('chatWindow')">✖</button>
+    </div>
+  </div>
+  <div class="window-content" id="chatArea"></div>
+  <div class="input-area">
+    <input type="text" id="chatInput" placeholder="输入消息...">
+    <button onclick="sendMessage()">发送</button>
+  </div>
+</div>
+
+<script>
+/* 窗口操作 */
+function openWindow(id){document.getElementById(id).style.display='flex';}
+function closeWindow(id){document.getElementById(id).style.display='none';}
+
+/* 拖动（触屏支持） */
+const windows = document.querySelectorAll('.window');
+windows.forEach(win=>{
+  const header = win.querySelector('.window-header');
+  let startX=0,startY=0,origX=0,origY=0,dragging=false;
+  header.addEventListener('touchstart',e=>{
+    dragging=true;
+    const touch=e.touches[0];
+    const rect=win.getBoundingClientRect();
+    startX=touch.clientX; startY=touch.clientY;
+    origX=rect.left; origY=rect.top;
+  });
+  header.addEventListener('touchmove',e=>{
+    if(dragging){
+      const touch=e.touches[0];
+      win.style.left=(origX+touch.clientX-startX)+'px';
+      win.style.top=(origY+touch.clientY-startY)+'px';
+      win.style.transform='none';
+    }
+  });
+  header.addEventListener('touchend',()=>dragging=false);
+});
+
+/* AI聊天逻辑 */
+let tempContext=[]; 
+let longTermMemory="";
+const maxTempRounds=5;
+
+async function sendMessage(){
+  const input=document.getElementById('chatInput');
+  const msg=input.value.trim();
+  if(!msg) return;
+  const area=document.getElementById('chatArea');
+
+  const userMsg={role:'user',content:msg};
+  tempContext.push(userMsg);
+  area.innerHTML+=`<div class="message user">${msg} <button onclick="deleteMessage(${tempContext.length-1})">删除</button></div>`;
+  input.value=''; area.scrollTop=area.scrollHeight;
+
+  if(tempContext.length>=maxTempRounds){
+    longTermMemory+=tempContext.map(m=>m.content).join("\n")+"\n";
+    tempContext=[];
+  }
+
+  try{
+    const payload=[{role:"system",content:"长期记忆："+longTermMemory}, ...tempContext, {role:"user",content:msg}];
+    const res=await fetch('https://你的域名/chat',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({messages:payload})
+    });
+    const data=await res.json();
+    const reply=data.choices[0].message.content;
+    tempContext.push({role:'ai',content:reply});
+    area.innerHTML+=`<div class="message ai">${reply} <button onclick="deleteMessage(${tempContext.length-1})">删除</button></div>`;
+    area.scrollTop=area.scrollHeight;
+  }catch(err){
+    area.innerHTML+=`<div class="message ai" style="color:red;">调用失败</div>`;
+  }
+}
+
+function deleteMessage(index){
+  if(index<tempContext.length){
+    tempContext.splice(index,1);
+    const area=document.getElementById('chatArea');
+    area.innerHTML="";
+    tempContext.forEach((m,i)=>{
+      const cls=m.role=='user'?'user':'ai';
+      area.innerHTML+=`<div class="message ${cls}">${m.content} <button onclick="deleteMessage(${i})">删除</button></div>`;
+    });
+    area.scrollTop=area.scrollHeight;
+  }
+}
+</script>
+
+</body>
+</html>
